@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Lista de Casamento",
+    "slug": "lista-casamento",
+    "scheme": "listacasamento",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.listacasamento.app"
+    },
+    "android": {
+      "package": "com.listacasamento.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
