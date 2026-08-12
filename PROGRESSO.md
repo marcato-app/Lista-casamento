@@ -2,7 +2,7 @@
 
 > Este arquivo é mantido pela Claude. Toda vez que terminarmos uma etapa importante, ele é atualizado. Quando você disser "podemos continuar de onde paramos" numa sessão nova, este arquivo deve ser lido primeiro.
 
-Última atualização: 2026-08-12 (MVP inicial construído — código pronto, nada rodado em produção ainda)
+Última atualização: 2026-08-12 (MVP construído e backend de produção já configurado — falta só testar o app de ponta a ponta, que exige um computador)
 
 ## Contexto do produto
 
@@ -24,21 +24,31 @@ Ideia: rede social + registro pra "fanáticos de carro" foi cogitada primeiro, m
   - `webhook-mercadopago`: recebe a notificação do MP, reconsulta o pagamento pra confirmar (nunca confia no corpo do webhook), acha a linha certa via `external_reference` e atualiza o status.
 - **Ícones/splash**: placeholders sólidos gerados por script (`/tmp/.../gen_png.py`, sem PIL disponível no ambiente) na cor de marca provisória (`#A33C54`, vinho/rosé) — **precisa virar arte de verdade** antes de qualquer build de loja.
 
-## 🚧 Nada disso foi rodado/testado ainda — pendências antes de usar de verdade
+## ✅ Backend de produção configurado nesta sessão (pelo celular, sem PC, direto nos painéis)
 
-1. **Rodar a migration** `0001_init.sql` no SQL Editor do Supabase (projeto novo, separado do Marcato).
-2. **Criar o bucket público `capas`** no Supabase Storage (upload de foto de capa/presente não funciona sem isso).
-3. **Publicar as 3 Edge Functions** e configurar o secret `MERCADOPAGO_ACCESS_TOKEN` (`supabase secrets set`).
-4. **Cadastrar o webhook** no painel do Mercado Pago apontando pra `webhook-mercadopago`, evento Pagamentos.
-5. **Preencher o `.env`** local (`EXPO_PUBLIC_SUPABASE_URL`/`EXPO_PUBLIC_SUPABASE_ANON_KEY`) com as credenciais do projeto Supabase novo.
-6. **`npm install` e testar de ponta a ponta**: cadastro do casal → onboarding → adicionar presente → abrir o link público `/c/<slug>` → presentear com um Pix de valor baixo de verdade → confirmar que aparece no Painel → registrar um repasse.
-7. Nunca foi rodado `npx expo export -p web` nem qualquer build — não há garantia de que está 100% livre de erro de sintaxe/import até isso ser feito.
-8. Ícones/splash são placeholders de cor sólida — trocar por arte de verdade antes de gerar build pra loja.
-9. Decidir domínio/deploy (Netlify, como o Marcato?) — `netlify.toml` já está no repo apontando pra `npx expo export -p web`, mas o site ainda não foi conectado a nada.
+Feito na sessão de 2026-08-12, projeto Supabase `Lista-de-presentes` (ref `ovtxcfbubbosvjwhgrtn`):
+
+1. **Migration `0001_init.sql` rodada** no SQL Editor — as 4 tabelas (`casais`, `presentes`, `pagamentos`, `repasses`) e a view `presentes_publico` confirmadas no Table Editor. (O Advisor apontou "Security Definer View" na `presentes_publico` — **esperado, não é bug**: é de propósito, pra ela conseguir somar pagamentos aprovados sem dar acesso direto à tabela `pagamentos`, que tem RLS restrito ao dono.)
+2. **Bucket `capas` criado** no Storage, marcado como público.
+3. **As 3 Edge Functions publicadas** — não via CLI (a sandbox onde a Claude roda tem a rede bloqueada pra fora da allowlist de pacotes, não alcança `*.supabase.co` nem `api.supabase.com`, então nem consegue rodar `supabase login`/`deploy`/verificar nada por API). Publicadas manualmente pelo usuário no painel do Supabase (`Edge Functions → Create new function`, colando o código de cada uma no editor web, sem precisar de terminal): `criar-pagamento-pix`, `consultar-pagamento`, `webhook-mercadopago`.
+4. **Aplicação criada no Mercado Pago** (mesma conta do Marcato, aplicação **separada** — nome de aplicação é único pra plataforma inteira do Mercado Pago, não só pra conta, então "Lista de Casamento" sozinho colidiu com o de outra pessoa; resolvido com um nome mais específico). Tipo de integração: **Checkout Transparente** (é o que bate com o código, que chama a API de Pagamentos direto e monta o QR code na nossa própria tela).
+5. **Secret `MERCADOPAGO_ACCESS_TOKEN` configurado** em `Edge Functions → Secrets`, com o Access Token de produção dessa aplicação nova.
+6. **Webhook cadastrado** no painel do Mercado Pago apontando pra `https://ovtxcfbubbosvjwhgrtn.supabase.co/functions/v1/webhook-mercadopago`, evento **Pagamentos (legacy)** — não "Order (Mercado Pago)", que é um formato novo de payload que o código não trata (o código usa a API de Pagamentos clássica, `/v1/payments`).
+7. **Build web validado** ainda na sessão anterior (`npx expo export -p web`, sem erros) — então não tem garantia zero de bug, mas passou por uma checagem básica de sintaxe/import.
+
+## 🚧 Só falta isto — e precisa de computador
+
+1. **Recriar o `.env` local** (não vai pro git) na raiz do projeto, na máquina onde for rodar:
+   ```
+   EXPO_PUBLIC_SUPABASE_URL=https://ovtxcfbubbosvjwhgrtn.supabase.co
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_w86CLNbyiK9e7Y6R_t09fQ_OMTNfKWK
+   ```
+2. **`git clone` + `npm install` + `npx expo start`** (ou `--web`) e testar de ponta a ponta pela primeira vez: cadastro do casal → onboarding → adicionar presente → abrir o link público `/c/<slug>` → presentear com um Pix de valor baixo de verdade → confirmar que aparece no Painel → registrar um repasse.
+3. Ícones/splash ainda são placeholders de cor sólida (`#A33C54`) — trocar por arte de verdade antes de gerar build pra loja.
+4. Decidir domínio/deploy (Netlify, como o Marcato?) — `netlify.toml` já está no repo apontando pra `npx expo export -p web`, mas o site ainda não foi conectado a nada.
 
 ## 📋 Próximos passos sugeridos (ordem)
-1. Rodar as pendências 1–5 acima (todas manuais, fora do código).
-2. Testar o fluxo ponta a ponta localmente (`npx expo start --web`), incluindo um Pix de R$ 1 de verdade.
-3. Deploy do site (Netlify, conectado ao repo `marcato-app/lista-casamento`, igual ao Marcato).
-4. Ajustar a taxa padrão (`casais.taxa_percentual`, hoje 7%) se quiser outro número.
-5. Considerar recuperação de senha do casal (cortado do MVP de propósito).
+1. Testar o fluxo ponta a ponta num computador (`npx expo start --web` ou Expo Go), incluindo um Pix de R$ 1 de verdade.
+2. Deploy do site (Netlify, conectado ao repo `marcato-app/lista-casamento`, igual ao Marcato).
+3. Ajustar a taxa padrão (`casais.taxa_percentual`, hoje 7%) se quiser outro número.
+4. Considerar recuperação de senha do casal (cortado do MVP de propósito).
