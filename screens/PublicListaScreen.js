@@ -4,8 +4,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
 import { supabase } from "../lib/supabaseClient";
 import { criarPagamentoPix, consultarPagamento } from "../lib/mercadoPago";
-import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb } from "../theme/estilos";
+import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb, clarearCor, FONTES, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
+import { dataIsoPorExtenso } from "../lib/data";
 
 function formatarReais(valor) {
   return `R$ ${Number(valor || 0).toFixed(2).replace(".", ",")}`;
@@ -63,39 +64,50 @@ export default function PublicListaScreen({ slug }) {
     );
   }
 
-  return (
-    <SafeAreaView style={estilos.tela} edges={["top", "bottom"]}>
-      <ScrollView contentContainerStyle={estilos.conteudo}>
-        <View style={larguraWeb(680)}>
-          {casal.foto_capa && <Image source={{ uri: casal.foto_capa }} style={estilos.capa} />}
-          <Text style={estilos.nomeCasal}>{casal.nome_casal}</Text>
-          {casal.data_casamento ? <Text style={estilos.data}>{casal.data_casamento}</Text> : null}
-          {casal.mensagem ? <Text style={estilos.mensagem}>{casal.mensagem}</Text> : null}
+  const coresPagina = {
+    ...cores,
+    primaria: casal.cor_primaria || cores.primaria,
+    primariaClara: clarearCor(casal.cor_primaria || cores.primaria),
+  };
+  const estilosPagina = criarEstilos(coresPagina);
 
-          <Text style={estilos.subtitulo}>Lista de presentes</Text>
+  return (
+    <SafeAreaView style={estilosPagina.tela} edges={["top", "bottom"]}>
+      <ScrollView contentContainerStyle={estilosPagina.conteudo}>
+        <View style={larguraWeb(680)}>
+          {casal.foto_capa && <Image source={{ uri: casal.foto_capa }} style={estilosPagina.capa} />}
+          <Text style={estilosPagina.nomeCasal}>{casal.nome_casal}</Text>
+          {casal.data_casamento ? (
+            <Text style={estilosPagina.data}>{dataIsoPorExtenso(casal.data_casamento)}</Text>
+          ) : null}
+          {casal.mensagem ? <Text style={estilosPagina.mensagem}>{casal.mensagem}</Text> : null}
+
+          <SecaoRSVP casalId={casal.id} cores={coresPagina} estilosPagina={estilosPagina} />
+
+          <Text style={estilosPagina.subtitulo}>Lista de presentes</Text>
 
           {presentes.length === 0 ? (
-            <Text style={estilos.vazio}>O casal ainda não adicionou presentes na lista.</Text>
+            <Text style={estilosPagina.vazio}>O casal ainda não adicionou presentes na lista.</Text>
           ) : (
             presentes.map((presente) => {
               const completo = presente.tipo === "item" && Number(presente.arrecadado) >= Number(presente.valor);
               return (
-                <View key={presente.id} style={estilos.cartaoPresente}>
-                  {presente.foto_url && <Image source={{ uri: presente.foto_url }} style={estilos.fotoPresente} />}
+                <View key={presente.id} style={estilosPagina.cartaoPresente}>
+                  {presente.foto_url && <Image source={{ uri: presente.foto_url }} style={estilosPagina.fotoPresente} />}
                   <View style={{ flex: 1 }}>
-                    <Text style={estilos.nomePresente}>{presente.nome}</Text>
-                    {presente.descricao ? <Text style={estilos.descricaoPresente}>{presente.descricao}</Text> : null}
-                    <Text style={estilos.valorPresente}>
+                    <Text style={estilosPagina.nomePresente}>{presente.nome}</Text>
+                    {presente.descricao ? <Text style={estilosPagina.descricaoPresente}>{presente.descricao}</Text> : null}
+                    <Text style={estilosPagina.valorPresente}>
                       {presente.tipo === "cota_livre"
                         ? `Cotas de ${formatarReais(presente.valor)} — já arrecadado ${formatarReais(presente.arrecadado)}`
                         : formatarReais(presente.valor)}
                     </Text>
                   </View>
                   {completo ? (
-                    <Text style={estilos.tagCompleto}>Presenteado 🎁</Text>
+                    <Text style={estilosPagina.tagCompleto}>Presenteado 🎁</Text>
                   ) : (
-                    <TouchableOpacity style={estilos.botaoPresentear} onPress={() => setPresenteEscolhido(presente)}>
-                      <Text style={estilos.botaoPresentearTexto}>Presentear</Text>
+                    <TouchableOpacity style={estilosPagina.botaoPresentear} onPress={() => setPresenteEscolhido(presente)}>
+                      <Text style={estilosPagina.botaoPresentearTexto}>Presentear</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -108,7 +120,7 @@ export default function PublicListaScreen({ slug }) {
       {presenteEscolhido && (
         <ModalPagamento
           presente={presenteEscolhido}
-          cores={cores}
+          cores={coresPagina}
           onFechar={() => {
             setPresenteEscolhido(null);
             buscar();
@@ -116,6 +128,107 @@ export default function PublicListaScreen({ slug }) {
         />
       )}
     </SafeAreaView>
+  );
+}
+
+function SecaoRSVP({ casalId, cores, estilosPagina }) {
+  const [nome, setNome] = useState("");
+  const [vaiComparecer, setVaiComparecer] = useState(null);
+  const [quantidadePessoas, setQuantidadePessoas] = useState("1");
+  const [mensagem, setMensagem] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [confirmado, setConfirmado] = useState(false);
+
+  async function enviarConfirmacao() {
+    if (!nome.trim() || vaiComparecer === null) {
+      confirmar("Preencha tudo", "Seu nome e se você vai comparecer são obrigatórios.");
+      return;
+    }
+    const quantidadeNumero = vaiComparecer ? Math.max(1, Number(quantidadePessoas) || 1) : 1;
+
+    setEnviando(true);
+    try {
+      const { error } = await supabase.from("confirmacoes").insert({
+        casal_id: casalId,
+        nome_convidado: nome.trim(),
+        vai_comparecer: vaiComparecer,
+        quantidade_pessoas: quantidadeNumero,
+        mensagem: mensagem.trim() || null,
+      });
+      if (error) throw error;
+      setConfirmado(true);
+    } catch (e) {
+      confirmar("Não deu pra enviar", e.message || String(e));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  if (confirmado) {
+    return (
+      <View style={estilosPagina.rsvpCartao}>
+        <Text style={estilosPagina.rsvpTitulo}>
+          {vaiComparecer ? "Presença confirmada! 🎉" : "Que pena que não vai dar! 💌"}
+        </Text>
+        <Text style={estilosPagina.mensagem}>Obrigado por avisar, {nome}.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={estilosPagina.rsvpCartao}>
+      <Text style={estilosPagina.rsvpTitulo}>Confirme sua presença</Text>
+
+      <TextInput
+        style={estilosPagina.rsvpCampo}
+        placeholder="Seu nome"
+        placeholderTextColor={cores.textoSecundario}
+        value={nome}
+        onChangeText={setNome}
+      />
+
+      <View style={estilosPagina.rsvpLinhaBotoes}>
+        <TouchableOpacity
+          style={[estilosPagina.rsvpBotaoOpcao, vaiComparecer === true && estilosPagina.rsvpBotaoOpcaoAtiva]}
+          onPress={() => setVaiComparecer(true)}
+        >
+          <Text style={vaiComparecer === true ? estilosPagina.rsvpBotaoOpcaoTextoAtivo : estilosPagina.rsvpBotaoOpcaoTexto}>
+            Vou comparecer
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[estilosPagina.rsvpBotaoOpcao, vaiComparecer === false && estilosPagina.rsvpBotaoOpcaoAtiva]}
+          onPress={() => setVaiComparecer(false)}
+        >
+          <Text style={vaiComparecer === false ? estilosPagina.rsvpBotaoOpcaoTextoAtivo : estilosPagina.rsvpBotaoOpcaoTexto}>
+            Não vou poder ir
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {vaiComparecer === true && (
+        <TextInput
+          style={estilosPagina.rsvpCampo}
+          placeholder="Quantas pessoas (incluindo você)"
+          placeholderTextColor={cores.textoSecundario}
+          keyboardType="number-pad"
+          value={quantidadePessoas}
+          onChangeText={setQuantidadePessoas}
+        />
+      )}
+
+      <TextInput
+        style={estilosPagina.rsvpCampo}
+        placeholder="Recado pro casal (opcional)"
+        placeholderTextColor={cores.textoSecundario}
+        value={mensagem}
+        onChangeText={setMensagem}
+      />
+
+      <TouchableOpacity style={estilosPagina.botaoPresentear} onPress={enviarConfirmacao} disabled={enviando}>
+        {enviando ? <ActivityIndicator color="#FFF" /> : <Text style={estilosPagina.botaoPresentearTexto}>Confirmar</Text>}
+      </TouchableOpacity>
+    </View>
   );
 }
 
@@ -263,17 +376,24 @@ function criarEstilos(cores) {
     conteudo: { alignItems: "center", padding: ESPACAMENTO.lg, paddingBottom: ESPACAMENTO.xxl },
     conteudoVazio: { flex: 1, alignItems: "center", justifyContent: "center", padding: ESPACAMENTO.xl },
     capa: { width: "100%", height: 180, borderRadius: RAIO.xl, marginBottom: ESPACAMENTO.lg },
-    nomeCasal: { fontSize: 24, fontWeight: "700", color: cores.texto, textAlign: "center" },
-    data: { fontSize: 14, color: cores.textoSecundario, textAlign: "center", marginTop: ESPACAMENTO.xs },
+    nomeCasal: { fontSize: 32, color: cores.texto, textAlign: "center", fontFamily: FONTE_DISPLAY },
+    data: { fontSize: 14, color: cores.textoSecundario, textAlign: "center", marginTop: ESPACAMENTO.xs, fontFamily: FONTES.medium },
     mensagem: {
       fontSize: 14,
       color: cores.textoSecundario,
       textAlign: "center",
       marginTop: ESPACAMENTO.md,
       fontStyle: "italic",
+      fontFamily: FONTES.regular,
     },
-    subtitulo: { fontSize: 16, fontWeight: "700", color: cores.texto, marginTop: ESPACAMENTO.xxl, marginBottom: ESPACAMENTO.md },
-    vazio: { color: cores.textoSecundario, textAlign: "center" },
+    subtitulo: {
+      fontSize: 18,
+      color: cores.texto,
+      marginTop: ESPACAMENTO.xxl,
+      marginBottom: ESPACAMENTO.md,
+      fontFamily: FONTE_DISPLAY,
+    },
+    vazio: { color: cores.textoSecundario, textAlign: "center", fontFamily: FONTES.regular },
     cartaoPresente: {
       flexDirection: "row",
       alignItems: "center",
@@ -287,12 +407,46 @@ function criarEstilos(cores) {
       ...SOMBRA,
     },
     fotoPresente: { width: 56, height: 56, borderRadius: RAIO.md },
-    nomePresente: { fontSize: 15, fontWeight: "700", color: cores.texto },
-    descricaoPresente: { fontSize: 13, color: cores.textoSecundario, marginTop: 2 },
-    valorPresente: { fontSize: 13, color: cores.primaria, fontWeight: "700", marginTop: 4 },
-    tagCompleto: { fontSize: 12, color: cores.sucesso, fontWeight: "700" },
+    nomePresente: { fontSize: 15, color: cores.texto, fontFamily: FONTES.semiBold },
+    descricaoPresente: { fontSize: 13, color: cores.textoSecundario, marginTop: 2, fontFamily: FONTES.regular },
+    valorPresente: { fontSize: 13, color: cores.primaria, marginTop: 4, fontFamily: FONTES.bold },
+    tagCompleto: { fontSize: 12, color: cores.sucesso, fontFamily: FONTES.bold },
     botaoPresentear: { backgroundColor: cores.primaria, borderRadius: RAIO.pill, paddingHorizontal: ESPACAMENTO.lg, paddingVertical: ESPACAMENTO.sm },
-    botaoPresentearTexto: { color: "#FFF", fontWeight: "700", fontSize: 13 },
+    botaoPresentearTexto: { color: "#FFF", fontSize: 13, fontFamily: FONTES.semiBold },
+    rsvpCartao: {
+      backgroundColor: cores.card,
+      borderRadius: RAIO.lg,
+      borderWidth: 1,
+      borderColor: cores.borda,
+      padding: ESPACAMENTO.lg,
+      marginTop: ESPACAMENTO.xl,
+      ...SOMBRA,
+    },
+    rsvpTitulo: { fontSize: 17, color: cores.texto, marginBottom: ESPACAMENTO.md, fontFamily: FONTE_DISPLAY },
+    rsvpCampo: {
+      borderWidth: 1,
+      borderColor: cores.borda,
+      backgroundColor: cores.fundo,
+      borderRadius: RAIO.md,
+      paddingHorizontal: ESPACAMENTO.lg,
+      paddingVertical: ESPACAMENTO.md,
+      fontSize: 14,
+      color: cores.texto,
+      marginBottom: ESPACAMENTO.md,
+      fontFamily: FONTES.regular,
+    },
+    rsvpLinhaBotoes: { flexDirection: "row", gap: ESPACAMENTO.sm, marginBottom: ESPACAMENTO.md },
+    rsvpBotaoOpcao: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: cores.borda,
+      borderRadius: RAIO.md,
+      paddingVertical: ESPACAMENTO.sm,
+      alignItems: "center",
+    },
+    rsvpBotaoOpcaoAtiva: { backgroundColor: cores.primariaClara, borderColor: cores.primaria },
+    rsvpBotaoOpcaoTexto: { color: cores.textoSecundario, fontSize: 12.5, fontFamily: FONTES.semiBold },
+    rsvpBotaoOpcaoTextoAtivo: { color: cores.primaria, fontSize: 12.5, fontFamily: FONTES.semiBold },
   });
 }
 
@@ -310,7 +464,7 @@ function criarEstilosModal(cores) {
       padding: ESPACAMENTO.lg,
     },
     modal: { width: "100%", backgroundColor: cores.card, borderRadius: RAIO.xl, padding: ESPACAMENTO.xl },
-    tituloModal: { fontSize: 18, fontWeight: "700", color: cores.texto, marginBottom: ESPACAMENTO.lg, textAlign: "center" },
+    tituloModal: { fontSize: 20, color: cores.texto, marginBottom: ESPACAMENTO.lg, textAlign: "center", fontFamily: FONTE_DISPLAY },
     campo: {
       borderWidth: 1,
       borderColor: cores.borda,

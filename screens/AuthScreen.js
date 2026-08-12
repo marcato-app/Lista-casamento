@@ -2,18 +2,37 @@ import React, { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../theme/AuthContext";
-import { useCores, ESPACAMENTO, RAIO, larguraWeb } from "../theme/estilos";
+import { useCores, ESPACAMENTO, RAIO, larguraWeb, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
 
 export default function AuthScreen() {
   const cores = useCores();
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, resetPassword } = useAuth();
   const [modoCadastro, setModoCadastro] = useState(false);
+  const [modoRecuperar, setModoRecuperar] = useState(false);
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [carregando, setCarregando] = useState(false);
 
   async function enviar() {
+    if (modoRecuperar) {
+      if (!email.trim()) {
+        confirmar("Preencha o e-mail", "Informe o e-mail da sua conta pra receber o link.");
+        return;
+      }
+      setCarregando(true);
+      try {
+        await resetPassword(email.trim());
+        confirmar("Link enviado", "Confira seu e-mail (inclusive spam) pra redefinir a senha.");
+        setModoRecuperar(false);
+      } catch (e) {
+        confirmar("Não deu certo", e.message || "Tente de novo em instantes.");
+      } finally {
+        setCarregando(false);
+      }
+      return;
+    }
+
     if (!email.trim() || !senha.trim()) {
       confirmar("Preencha tudo", "Informe e-mail e senha pra continuar.");
       return;
@@ -43,7 +62,11 @@ export default function AuthScreen() {
           <View style={[estilos.cartao, larguraWeb(420)]}>
             <Text style={estilos.titulo}>💍 Lista de Casamento</Text>
             <Text style={estilos.subtitulo}>
-              {modoCadastro ? "Crie sua conta pra montar a lista do casal." : "Entre pra gerenciar a sua lista."}
+              {modoRecuperar
+                ? "Informe seu e-mail pra receber o link de redefinição de senha."
+                : modoCadastro
+                ? "Crie sua conta pra montar a lista do casal."
+                : "Entre pra gerenciar a sua lista."}
             </Text>
 
             <TextInput
@@ -55,28 +78,45 @@ export default function AuthScreen() {
               value={email}
               onChangeText={setEmail}
             />
-            <TextInput
-              style={estilos.campo}
-              placeholder="Senha"
-              placeholderTextColor={cores.textoSecundario}
-              secureTextEntry
-              value={senha}
-              onChangeText={setSenha}
-            />
+            {!modoRecuperar && (
+              <TextInput
+                style={estilos.campo}
+                placeholder="Senha"
+                placeholderTextColor={cores.textoSecundario}
+                secureTextEntry
+                value={senha}
+                onChangeText={setSenha}
+              />
+            )}
 
             <TouchableOpacity style={estilos.botao} onPress={enviar} disabled={carregando}>
               {carregando ? (
                 <ActivityIndicator color="#FFF" />
               ) : (
-                <Text style={estilos.botaoTexto}>{modoCadastro ? "Criar conta" : "Entrar"}</Text>
+                <Text style={estilos.botaoTexto}>
+                  {modoRecuperar ? "Enviar link de recuperação" : modoCadastro ? "Criar conta" : "Entrar"}
+                </Text>
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity onPress={() => setModoCadastro((v) => !v)} style={{ marginTop: ESPACAMENTO.lg }}>
-              <Text style={estilos.link}>
-                {modoCadastro ? "Já tenho conta — entrar" : "Ainda não tenho conta — criar"}
-              </Text>
-            </TouchableOpacity>
+            {modoRecuperar ? (
+              <TouchableOpacity onPress={() => setModoRecuperar(false)} style={{ marginTop: ESPACAMENTO.lg }}>
+                <Text style={estilos.link}>Voltar pro login</Text>
+              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity onPress={() => setModoCadastro((v) => !v)} style={{ marginTop: ESPACAMENTO.lg }}>
+                  <Text style={estilos.link}>
+                    {modoCadastro ? "Já tenho conta — entrar" : "Ainda não tenho conta — criar"}
+                  </Text>
+                </TouchableOpacity>
+                {!modoCadastro && (
+                  <TouchableOpacity onPress={() => setModoRecuperar(true)} style={{ marginTop: ESPACAMENTO.sm }}>
+                    <Text style={estilos.linkSecundario}>Esqueci minha senha</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -96,7 +136,7 @@ function criarEstilos(cores) {
       borderColor: cores.borda,
       padding: ESPACAMENTO.xxl,
     },
-    titulo: { fontSize: 24, fontWeight: "700", color: cores.texto, textAlign: "center" },
+    titulo: { fontSize: 28, color: cores.texto, textAlign: "center", fontFamily: FONTE_DISPLAY },
     subtitulo: {
       fontSize: 14,
       color: cores.textoSecundario,
@@ -124,5 +164,6 @@ function criarEstilos(cores) {
     },
     botaoTexto: { color: "#FFF", fontSize: 16, fontWeight: "700" },
     link: { color: cores.primaria, textAlign: "center", fontSize: 14, fontWeight: "600" },
+    linkSecundario: { color: cores.textoSecundario, textAlign: "center", fontSize: 13 },
   });
 }

@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator,
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCasal } from "../theme/CasalContext";
 import { supabase } from "../lib/supabaseClient";
-import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb } from "../theme/estilos";
+import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
 
 function formatarReais(valor) {
@@ -15,6 +15,7 @@ export default function PainelScreen() {
   const { casal } = useCasal();
   const [pagamentos, setPagamentos] = useState([]);
   const [totalRepassado, setTotalRepassado] = useState(0);
+  const [confirmacoes, setConfirmacoes] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [modalRepasseAberto, setModalRepasseAberto] = useState(false);
   const [valorRepasse, setValorRepasse] = useState("");
@@ -24,7 +25,7 @@ export default function PainelScreen() {
     if (!casal?.id) return;
     setCarregando(true);
 
-    const [{ data: dadosPagamentos }, { data: dadosRepasses }] = await Promise.all([
+    const [{ data: dadosPagamentos }, { data: dadosRepasses }, { data: dadosConfirmacoes }] = await Promise.all([
       supabase
         .from("pagamentos")
         .select("*")
@@ -32,10 +33,16 @@ export default function PainelScreen() {
         .eq("status", "aprovado")
         .order("created_at", { ascending: false }),
       supabase.from("repasses").select("valor").eq("casal_id", casal.id),
+      supabase
+        .from("confirmacoes")
+        .select("*")
+        .eq("casal_id", casal.id)
+        .order("created_at", { ascending: false }),
     ]);
 
     setPagamentos(dadosPagamentos || []);
     setTotalRepassado((dadosRepasses || []).reduce((soma, r) => soma + Number(r.valor), 0));
+    setConfirmacoes(dadosConfirmacoes || []);
     setCarregando(false);
   }, [casal?.id]);
 
@@ -47,6 +54,11 @@ export default function PainelScreen() {
   const totalTaxa = pagamentos.reduce((soma, p) => soma + Number(p.taxa_valor), 0);
   const totalLiquido = pagamentos.reduce((soma, p) => soma + Number(p.valor_liquido), 0);
   const saldoARepassar = totalLiquido - totalRepassado;
+
+  const totalPessoasConfirmadas = confirmacoes
+    .filter((c) => c.vai_comparecer)
+    .reduce((soma, c) => soma + Number(c.quantidade_pessoas), 0);
+  const totalNaoVao = confirmacoes.filter((c) => !c.vai_comparecer).length;
 
   async function registrarRepasse() {
     const valorNumero = Number(String(valorRepasse).replace(",", "."));
@@ -119,6 +131,34 @@ export default function PainelScreen() {
                   </View>
                 ))
               )}
+
+              <Text style={[estilos.subtitulo, { marginTop: ESPACAMENTO.xxl }]}>Confirmação de presença</Text>
+              <View style={estilos.linhaKpis}>
+                <View style={estilos.kpi}>
+                  <Text style={[estilos.kpiValor, { color: cores.sucesso }]}>{totalPessoasConfirmadas}</Text>
+                  <Text style={estilos.kpiRotulo}>Pessoas confirmadas</Text>
+                </View>
+                <View style={estilos.kpi}>
+                  <Text style={estilos.kpiValor}>{totalNaoVao}</Text>
+                  <Text style={estilos.kpiRotulo}>Avisaram que não vão</Text>
+                </View>
+              </View>
+
+              {confirmacoes.length === 0 ? (
+                <Text style={estilos.vazio}>Ninguém confirmou presença ainda.</Text>
+              ) : (
+                confirmacoes.map((c) => (
+                  <View key={c.id} style={estilos.cartaoPagamento}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={estilos.nomeConvidado}>{c.nome_convidado}</Text>
+                      {c.mensagem ? <Text style={estilos.mensagemConvidado}>"{c.mensagem}"</Text> : null}
+                    </View>
+                    <Text style={[estilos.valorPagamento, { color: c.vai_comparecer ? cores.sucesso : cores.textoSecundario }]}>
+                      {c.vai_comparecer ? `Vai · ${c.quantidade_pessoas}p` : "Não vai"}
+                    </Text>
+                  </View>
+                ))
+              )}
             </>
           )}
         </View>
@@ -158,7 +198,7 @@ function criarEstilos(cores) {
   return StyleSheet.create({
     tela: { flex: 1, backgroundColor: cores.fundo },
     conteudo: { alignItems: "center", padding: ESPACAMENTO.lg, paddingBottom: ESPACAMENTO.xxl },
-    titulo: { fontSize: 20, fontWeight: "700", color: cores.texto, marginBottom: ESPACAMENTO.lg },
+    titulo: { fontSize: 24, color: cores.texto, marginBottom: ESPACAMENTO.lg, fontFamily: FONTE_DISPLAY },
     linhaKpis: { flexDirection: "row", gap: ESPACAMENTO.md, marginBottom: ESPACAMENTO.lg },
     kpi: {
       flex: 1,

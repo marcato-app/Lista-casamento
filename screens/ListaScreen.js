@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useCasal } from "../theme/CasalContext";
 import { useAuth } from "../theme/AuthContext";
 import { supabase } from "../lib/supabaseClient";
-import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb } from "../theme/estilos";
+import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
 
 const PRESENTE_VAZIO = { nome: "", descricao: "", valor: "", tipo: "item", foto_url: null };
@@ -260,7 +260,7 @@ function criarEstilos(cores) {
       justifyContent: "space-between",
       marginBottom: ESPACAMENTO.lg,
     },
-    titulo: { fontSize: 20, fontWeight: "700", color: cores.texto },
+    titulo: { fontSize: 24, color: cores.texto, fontFamily: FONTE_DISPLAY },
     botaoNovo: { backgroundColor: cores.primaria, borderRadius: RAIO.pill, paddingHorizontal: ESPACAMENTO.lg, paddingVertical: ESPACAMENTO.sm },
     botaoNovoTexto: { color: "#FFF", fontWeight: "700", fontSize: 13 },
     vazio: { color: cores.textoSecundario, textAlign: "center", marginTop: ESPACAMENTO.xxl },

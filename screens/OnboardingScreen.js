@@ -5,8 +5,19 @@ import * as ImagePicker from "expo-image-picker";
 import { useCasal } from "../theme/CasalContext";
 import { useAuth } from "../theme/AuthContext";
 import { supabase } from "../lib/supabaseClient";
-import { useCores, ESPACAMENTO, RAIO, larguraWeb } from "../theme/estilos";
+import { useCores, ESPACAMENTO, RAIO, larguraWeb, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
+import { aplicarMascaraData, dataBrParaIso, dataIsoParaBr } from "../lib/data";
+
+const CORES_MARCA = [
+  "#A33C54", // vinho / rosé (padrão)
+  "#6B8F71", // verde sálvia
+  "#5C7C9C", // azul acinzentado
+  "#C1694F", // terracota
+  "#B98B2E", // dourado
+  "#8570A3", // lilás
+  "#2B2B2B", // preto / minimalista
+];
 
 function gerarSlug(texto) {
   return texto
@@ -24,9 +35,10 @@ export default function OnboardingScreen() {
   const [nomeCasal, setNomeCasal] = useState(casal?.nome_casal || "");
   const [slug, setSlug] = useState(casal?.slug || "");
   const [slugEditadoManualmente, setSlugEditadoManualmente] = useState(!!casal);
-  const [dataCasamento, setDataCasamento] = useState(casal?.data_casamento || "");
+  const [dataCasamento, setDataCasamento] = useState(dataIsoParaBr(casal?.data_casamento));
   const [mensagem, setMensagem] = useState(casal?.mensagem || "");
   const [fotoCapa, setFotoCapa] = useState(casal?.foto_capa || null);
+  const [corPrimaria, setCorPrimaria] = useState(casal?.cor_primaria || CORES_MARCA[0]);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
@@ -76,14 +88,25 @@ export default function OnboardingScreen() {
       confirmar("Preencha tudo", "Nome do casal e o link da lista são obrigatórios.");
       return;
     }
+
+    let dataIso = null;
+    if (dataCasamento.trim()) {
+      dataIso = dataBrParaIso(dataCasamento);
+      if (!dataIso) {
+        confirmar("Data inválida", "Preencha a data do casamento como DD/MM/AAAA (ex: 12/12/2026), ou deixe em branco.");
+        return;
+      }
+    }
+
     setSalvando(true);
     try {
       await salvar({
         nome_casal: nomeCasal.trim(),
         slug: gerarSlug(slug),
-        data_casamento: dataCasamento.trim() || null,
+        data_casamento: dataIso,
         mensagem: mensagem.trim() || null,
         foto_capa: fotoCapa,
+        cor_primaria: corPrimaria,
       });
     } catch (e) {
       const mensagemErro = String(e.message || e).includes("duplicate")
@@ -144,11 +167,28 @@ export default function OnboardingScreen() {
           <Text style={estilos.rotulo}>Data do casamento (opcional)</Text>
           <TextInput
             style={estilos.campo}
-            placeholder="AAAA-MM-DD"
+            placeholder="DD/MM/AAAA"
             placeholderTextColor={cores.textoSecundario}
+            keyboardType="number-pad"
+            maxLength={10}
             value={dataCasamento}
-            onChangeText={setDataCasamento}
+            onChangeText={(t) => setDataCasamento(aplicarMascaraData(t))}
           />
+
+          <Text style={estilos.rotulo}>Cor da sua página</Text>
+          <View style={estilos.linhaCores}>
+            {CORES_MARCA.map((cor) => (
+              <TouchableOpacity
+                key={cor}
+                onPress={() => setCorPrimaria(cor)}
+                style={[
+                  estilos.bolinhaCor,
+                  { backgroundColor: cor },
+                  corPrimaria === cor && estilos.bolinhaCorAtiva,
+                ]}
+              />
+            ))}
+          </View>
 
           <Text style={estilos.rotulo}>Mensagem pros convidados (opcional)</Text>
           <TextInput
@@ -185,7 +225,7 @@ function criarEstilos(cores) {
       borderColor: cores.borda,
       padding: ESPACAMENTO.xxl,
     },
-    titulo: { fontSize: 22, fontWeight: "700", color: cores.texto, textAlign: "center" },
+    titulo: { fontSize: 26, color: cores.texto, textAlign: "center", fontFamily: FONTE_DISPLAY },
     subtitulo: {
       fontSize: 13,
       color: cores.textoSecundario,
@@ -220,6 +260,15 @@ function criarEstilos(cores) {
       marginBottom: ESPACAMENTO.md,
     },
     campoMultilinha: { minHeight: 80, textAlignVertical: "top" },
+    linhaCores: { flexDirection: "row", gap: ESPACAMENTO.sm, marginBottom: ESPACAMENTO.lg },
+    bolinhaCor: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      borderWidth: 2,
+      borderColor: "transparent",
+    },
+    bolinhaCorAtiva: { borderColor: cores.texto },
     linhaSlug: { flexDirection: "row", alignItems: "center" },
     prefixoSlug: { color: cores.textoSecundario, marginRight: ESPACAMENTO.xs, fontSize: 14 },
     campoSlug: { flex: 1 },

@@ -2,10 +2,13 @@ import React, { useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { useFonts as useFontesInter, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from "@expo-google-fonts/inter";
+import { useFonts as useFontesPlayfair, PlayfairDisplay_600SemiBold } from "@expo-google-fonts/playfair-display";
 import { AuthProvider, useAuth } from "./theme/AuthContext";
 import { CasalProvider, useCasal } from "./theme/CasalContext";
-import { useCores } from "./theme/estilos";
+import { useCores, FONTES } from "./theme/estilos";
 import AuthScreen from "./screens/AuthScreen";
+import ResetPasswordScreen from "./screens/ResetPasswordScreen";
 import OnboardingScreen from "./screens/OnboardingScreen";
 import ListaScreen from "./screens/ListaScreen";
 import PainelScreen from "./screens/PainelScreen";
@@ -68,7 +71,7 @@ function AppAutenticado() {
 
 function RaizAutenticada() {
   const cores = useCores();
-  const { session, loading } = useAuth();
+  const { session, loading, recuperandoSenha } = useAuth();
 
   if (loading) {
     return (
@@ -76,6 +79,10 @@ function RaizAutenticada() {
         <ActivityIndicator color={cores.primaria} />
       </View>
     );
+  }
+
+  if (recuperandoSenha) {
+    return <ResetPasswordScreen />;
   }
 
   if (!session) {
@@ -91,6 +98,23 @@ function RaizAutenticada() {
 
 export default function App() {
   const slugPublico = extrairSlugPublicoDaUrl();
+  const [fontesInterProntas] = useFontesInter({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  const [fontesPlayfairProntas] = useFontesPlayfair({ PlayfairDisplay_600SemiBold });
+
+  if (!fontesInterProntas || !fontesPlayfairProntas) {
+    return (
+      <SafeAreaProvider>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#FAF6F3" }}>
+          <ActivityIndicator color="#A33C54" />
+        </View>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -116,6 +140,6 @@ function criarEstilosTabBar(cores) {
     },
     abaBotao: { flex: 1, alignItems: "center", paddingVertical: 10 },
     abaIcone: { fontSize: 18 },
-    abaTexto: { fontSize: 11, color: cores.textoSecundario, marginTop: 2 },
+    abaTexto: { fontSize: 11, color: cores.textoSecundario, marginTop: 2, fontFamily: FONTES.semiBold },
   });
 }

@@ -2,7 +2,7 @@
 
 > Este arquivo é mantido pela Claude. Toda vez que terminarmos uma etapa importante, ele é atualizado. Quando você disser "podemos continuar de onde paramos" numa sessão nova, este arquivo deve ser lido primeiro.
 
-Última atualização: 2026-08-12 (MVP construído e backend de produção já configurado — falta só testar o app de ponta a ponta, que exige um computador)
+Última atualização: 2026-08-12 (bug de tela em branco corrigido + rodada de polimento: RSVP, fontes, recuperação de senha, cor de marca — falta rodar 2 migrations novas e testar de ponta a ponta)
 
 ## Contexto do produto
 
@@ -36,19 +36,72 @@ Feito na sessão de 2026-08-12, projeto Supabase `Lista-de-presentes` (ref `ovtx
 6. **Webhook cadastrado** no painel do Mercado Pago apontando pra `https://ovtxcfbubbosvjwhgrtn.supabase.co/functions/v1/webhook-mercadopago`, evento **Pagamentos (legacy)** — não "Order (Mercado Pago)", que é um formato novo de payload que o código não trata (o código usa a API de Pagamentos clássica, `/v1/payments`).
 7. **Build web validado** ainda na sessão anterior (`npx expo export -p web`, sem erros) — então não tem garantia zero de bug, mas passou por uma checagem básica de sintaxe/import.
 
+## 🐛 Bug corrigido: tela em branco no primeiro teste
+
+Testando pela primeira vez (via GitHub Codespaces, sem PC), o app abria em branco com
+`Uncaught TypeError: (0, _expo.createPermissionHook) is not a function` no console.
+Causa: `expo-image-picker` estava no `package.json` sem versão travada (`"*"`), então o
+`npm install` puxava a versão mais recente do pacote, incompatível com o Expo SDK 54
+instalado. Corrigido travando `expo-image-picker` (`~17.0.11`), `expo-status-bar`
+(`~3.0.9`) e `expo-clipboard` (`~8.0.8`) nas versões que o `bundledNativeModules.json`
+do SDK 54 espera — mesmo tipo de problema que já tinha sido corrigido antes pro
+`react-native`/`react` no scaffold inicial. **Lição**: nunca deixar dependência Expo
+sem versão travada; sempre conferir contra `node_modules/expo/bundledNativeModules.json`
+antes de adicionar uma.
+
+## ✅ Rodada de polimento (a pedido do usuário: "tá muito cru")
+
+- **Data do casamento**: campo era texto livre `AAAA-MM-DD`, sem validação — dava erro
+  direto do Postgres se digitado errado. Agora tem máscara `DD/MM/AAAA` (`lib/data.js`:
+  `aplicarMascaraData`, `dataBrParaIso`, `dataIsoParaBr`, `dataIsoPorExtenso`), valida
+  antes de salvar (dia existe no mês, etc.) e mostra por extenso ("12 de dezembro de
+  2026") na página pública.
+- **Fontes de verdade**: Playfair Display (serifada, títulos/nome do casal) + Inter
+  (corpo/interface), carregadas via `@expo-google-fonts` e `useFonts` em `App.js` (tela
+  de loading até carregar). Tokens em `theme/estilos.js` (`FONTES`, `FONTE_DISPLAY`),
+  aplicados nos títulos de todas as telas e na página pública do convidado.
+- **Cor de marca por casal**: `OnboardingScreen.js` ganhou um seletor de 7 cores
+  (vinho/verde-sálvia/azul/terracota/dourado/lilás/preto — grava em `casais.cor_primaria`,
+  coluna que já existia no schema mas não tinha UI). A página pública (`PublicListaScreen.js`)
+  usa essa cor como destaque (botões, preço, etc.) em vez da cor fixa do app — helper
+  `clarearCor()` em `theme/estilos.js` gera a variante clara automaticamente a partir
+  do tom escolhido.
+- **Recuperação de senha**: `theme/AuthContext.js` ganhou `resetPassword`/`atualizarSenha`/
+  `recuperandoSenha` (mesmo padrão do Marcato — trata o link de recovery via
+  `expo-linking`, funciona igual no app e na web via hash da URL). Tela nova
+  `screens/ResetPasswordScreen.js`, link "Esqueci minha senha" em `AuthScreen.js`.
+- **RSVP (confirmar presença)**: migration `0002_rsvp.sql` (tabela `confirmacoes`:
+  nome, vai/não vai, quantidade de pessoas, recado — RLS com insert público e select
+  só do dono, mesmo padrão de `pagamentos`). Cartão novo na página pública
+  (`SecaoRSVP` dentro de `PublicListaScreen.js`) antes da lista de presentes.
+  `PainelScreen.js` ganhou KPIs (pessoas confirmadas, quantos avisaram que não vão) e
+  lista de quem respondeu.
+- **RLS do Storage** (achado ao testar upload de foto pela primeira vez): bucket
+  "público" só libera **leitura**, upload continuava bloqueado por RLS
+  (`new row violates row-level security policy`). Migration `0003_storage_policies.sql`
+  libera INSERT/UPDATE em `storage.objects` pro bucket `capas`, só pra usuário autenticado.
+- Build web validado de novo depois de tudo isso (`npx expo export -p web`, sem erros).
+
 ## 🚧 Só falta isto — e precisa de computador
 
-1. **Recriar o `.env` local** (não vai pro git) na raiz do projeto, na máquina onde for rodar:
+1. **Rodar as migrations novas** no SQL Editor do Supabase, na ordem: `0002_rsvp.sql`
+   e `0003_storage_policies.sql` (a `0001` já foi rodada numa sessão anterior).
+2. **Recriar o `.env` local** (não vai pro git) na raiz do projeto, na máquina onde for rodar:
    ```
    EXPO_PUBLIC_SUPABASE_URL=https://ovtxcfbubbosvjwhgrtn.supabase.co
    EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_w86CLNbyiK9e7Y6R_t09fQ_OMTNfKWK
    ```
-2. **`git clone` + `npm install` + `npx expo start`** (ou `--web`) e testar de ponta a ponta pela primeira vez: cadastro do casal → onboarding → adicionar presente → abrir o link público `/c/<slug>` → presentear com um Pix de valor baixo de verdade → confirmar que aparece no Painel → registrar um repasse.
-3. Ícones/splash ainda são placeholders de cor sólida (`#A33C54`) — trocar por arte de verdade antes de gerar build pra loja.
-4. Decidir domínio/deploy (Netlify, como o Marcato?) — `netlify.toml` já está no repo apontando pra `npx expo export -p web`, mas o site ainda não foi conectado a nada.
+3. **`git pull` + `npm install` + `npx expo start`** (ou `--web`) e testar de ponta a ponta
+   pela primeira vez: cadastro do casal → onboarding (com data, cor, foto) → adicionar
+   presente → abrir o link público `/c/<slug>` → confirmar presença (RSVP) → presentear
+   com um Pix de valor baixo de verdade → confirmar que aparece no Painel → registrar
+   um repasse.
+4. Ícones/splash ainda são placeholders de cor sólida (`#A33C54`) — trocar por arte de verdade antes de gerar build pra loja.
+5. Decidir domínio/deploy (Netlify, como o Marcato?) — `netlify.toml` já está no repo apontando pra `npx expo export -p web`, mas o site ainda não foi conectado a nada.
 
 ## 📋 Próximos passos sugeridos (ordem)
-1. Testar o fluxo ponta a ponta num computador (`npx expo start --web` ou Expo Go), incluindo um Pix de R$ 1 de verdade.
-2. Deploy do site (Netlify, conectado ao repo `marcato-app/lista-casamento`, igual ao Marcato).
-3. Ajustar a taxa padrão (`casais.taxa_percentual`, hoje 7%) se quiser outro número.
+1. Rodar as migrations `0002` e `0003` pendentes.
+2. Testar o fluxo ponta a ponta num computador (`npx expo start --web` ou Expo Go), incluindo um Pix de R$ 1 de verdade e o RSVP.
+3. Deploy do site (Netlify, conectado ao repo `marcato-app/lista-casamento`, igual ao Marcato).
+4. Ajustar a taxa padrão (`casais.taxa_percentual`, hoje 7%) se quiser outro número.
 4. Considerar recuperação de senha do casal (cortado do MVP de propósito).
