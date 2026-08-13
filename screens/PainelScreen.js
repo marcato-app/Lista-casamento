@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCasal } from "../theme/CasalContext";
 import { supabase } from "../lib/supabaseClient";
@@ -16,6 +16,7 @@ export default function PainelScreen() {
   const [pagamentos, setPagamentos] = useState([]);
   const [totalRepassado, setTotalRepassado] = useState(0);
   const [confirmacoes, setConfirmacoes] = useState([]);
+  const [fotos, setFotos] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [modalRepasseAberto, setModalRepasseAberto] = useState(false);
   const [valorRepasse, setValorRepasse] = useState("");
@@ -25,24 +26,31 @@ export default function PainelScreen() {
     if (!casal?.id) return;
     setCarregando(true);
 
-    const [{ data: dadosPagamentos }, { data: dadosRepasses }, { data: dadosConfirmacoes }] = await Promise.all([
-      supabase
-        .from("pagamentos")
-        .select("*")
-        .eq("casal_id", casal.id)
-        .eq("status", "aprovado")
-        .order("created_at", { ascending: false }),
-      supabase.from("repasses").select("valor").eq("casal_id", casal.id),
-      supabase
-        .from("confirmacoes")
-        .select("*")
-        .eq("casal_id", casal.id)
-        .order("created_at", { ascending: false }),
-    ]);
+    const [{ data: dadosPagamentos }, { data: dadosRepasses }, { data: dadosConfirmacoes }, { data: dadosFotos }] =
+      await Promise.all([
+        supabase
+          .from("pagamentos")
+          .select("*")
+          .eq("casal_id", casal.id)
+          .eq("status", "aprovado")
+          .order("created_at", { ascending: false }),
+        supabase.from("repasses").select("valor").eq("casal_id", casal.id),
+        supabase
+          .from("confirmacoes")
+          .select("*")
+          .eq("casal_id", casal.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("fotos_convidados")
+          .select("*")
+          .eq("casal_id", casal.id)
+          .order("criado_em", { ascending: false }),
+      ]);
 
     setPagamentos(dadosPagamentos || []);
     setTotalRepassado((dadosRepasses || []).reduce((soma, r) => soma + Number(r.valor), 0));
     setConfirmacoes(dadosConfirmacoes || []);
+    setFotos(dadosFotos || []);
     setCarregando(false);
   }, [casal?.id]);
 
@@ -59,6 +67,16 @@ export default function PainelScreen() {
     .filter((c) => c.vai_comparecer)
     .reduce((soma, c) => soma + Number(c.quantidade_pessoas), 0);
   const totalNaoVao = confirmacoes.filter((c) => !c.vai_comparecer).length;
+  const totalFaltamAgradecer = pagamentos.filter((p) => !p.agradecido).length;
+
+  async function alternarAgradecido(pagamento) {
+    const { error } = await supabase
+      .from("pagamentos")
+      .update({ agradecido: !pagamento.agradecido })
+      .eq("id", pagamento.id);
+    if (error) confirmar("Não deu pra atualizar", error.message);
+    else buscar();
+  }
 
   async function registrarRepasse() {
     const valorNumero = Number(String(valorRepasse).replace(",", "."));
@@ -80,6 +98,27 @@ export default function PainelScreen() {
     } finally {
       setSalvandoRepasse(false);
     }
+  }
+
+  async function aprovarFoto(foto) {
+    const { error } = await supabase.from("fotos_convidados").update({ aprovada: true }).eq("id", foto.id);
+    if (error) confirmar("Não deu pra aprovar", error.message);
+    else buscar();
+  }
+
+  function removerFoto(foto) {
+    confirmar("Remover foto", "Essa foto some da galeria pros convidados também.", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Remover",
+        style: "destructive",
+        onPress: async () => {
+          const { error } = await supabase.from("fotos_convidados").delete().eq("id", foto.id);
+          if (error) confirmar("Não deu pra remover", error.message);
+          else buscar();
+        },
+      },
+    ]);
   }
 
   const estilos = criarEstilos(cores);
@@ -115,7 +154,12 @@ export default function PainelScreen() {
                 <Text style={estilos.botaoRepasseTexto}>Registrar repasse feito pro casal</Text>
               </TouchableOpacity>
 
-              <Text style={estilos.subtitulo}>Quem já presenteou</Text>
+              <View style={estilos.linhaSubtituloComContagem}>
+                <Text style={estilos.subtitulo}>Quem já presenteou</Text>
+                {totalFaltamAgradecer > 0 && (
+                  <Text style={estilos.contagemPendente}>{totalFaltamAgradecer} pra agradecer</Text>
+                )}
+              </View>
               {pagamentos.length === 0 ? (
                 <Text style={estilos.vazio}>Ninguém presenteou ainda. Compartilhe o link da sua lista!</Text>
               ) : (
@@ -128,6 +172,11 @@ export default function PainelScreen() {
                       ) : null}
                     </View>
                     <Text style={estilos.valorPagamento}>{formatarReais(p.valor)}</Text>
+                    <TouchableOpacity onPress={() => alternarAgradecido(p)} style={estilos.botaoAgradecer}>
+                      <Text style={p.agradecido ? estilos.agradecidoSim : estilos.agradecidoNao}>
+                        {p.agradecido ? "Agradecido ✓" : "Agradecer"}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 ))
               )}
@@ -158,6 +207,32 @@ export default function PainelScreen() {
                     </Text>
                   </View>
                 ))
+              )}
+
+              <Text style={[estilos.subtitulo, { marginTop: ESPACAMENTO.xxl }]}>Galeria de fotos</Text>
+              {fotos.length === 0 ? (
+                <Text style={estilos.vazio}>Nenhum convidado enviou foto ainda.</Text>
+              ) : (
+                <View style={estilos.gradeFotos}>
+                  {fotos.map((foto) => (
+                    <View key={foto.id} style={estilos.cartaoFoto}>
+                      <Image source={{ uri: foto.foto_url }} style={estilos.imagemFoto} />
+                      <Text style={estilos.nomeFoto} numberOfLines={1}>
+                        {foto.nome_convidado}
+                      </Text>
+                      <View style={estilos.linhaAcoesFoto}>
+                        {!foto.aprovada && (
+                          <TouchableOpacity onPress={() => aprovarFoto(foto)}>
+                            <Text style={estilos.acaoAprovar}>Aprovar</Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity onPress={() => removerFoto(foto)}>
+                          <Text style={estilos.acaoRemover}>Remover</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                </View>
               )}
             </>
           )}
@@ -221,6 +296,20 @@ function criarEstilos(cores) {
     },
     botaoRepasseTexto: { color: cores.primaria, fontWeight: "700", fontSize: 13 },
     subtitulo: { fontSize: 15, fontWeight: "700", color: cores.texto, marginBottom: ESPACAMENTO.md },
+    linhaSubtituloComContagem: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    contagemPendente: {
+      fontSize: 11,
+      fontWeight: "700",
+      color: cores.aviso,
+      backgroundColor: cores.avisoFundo,
+      paddingHorizontal: ESPACAMENTO.sm,
+      paddingVertical: 3,
+      borderRadius: RAIO.pill,
+      marginBottom: ESPACAMENTO.md,
+    },
+    botaoAgradecer: { marginLeft: ESPACAMENTO.sm },
+    agradecidoSim: { fontSize: 10.5, fontWeight: "700", color: cores.sucesso },
+    agradecidoNao: { fontSize: 10.5, fontWeight: "700", color: cores.textoSecundario },
     vazio: { color: cores.textoSecundario, textAlign: "center", marginTop: ESPACAMENTO.lg },
     cartaoPagamento: {
       flexDirection: "row",
@@ -265,5 +354,19 @@ function criarEstilos(cores) {
     botaoCancelarTexto: { color: cores.textoSecundario, fontWeight: "600" },
     botaoSalvar: { flex: 1, backgroundColor: cores.primaria, borderRadius: RAIO.md, alignItems: "center", paddingVertical: ESPACAMENTO.md },
     botaoSalvarTexto: { color: "#FFF", fontWeight: "700" },
+    gradeFotos: { flexDirection: "row", flexWrap: "wrap", gap: ESPACAMENTO.sm },
+    cartaoFoto: {
+      width: 112,
+      backgroundColor: cores.card,
+      borderRadius: RAIO.md,
+      borderWidth: 1,
+      borderColor: cores.borda,
+      padding: ESPACAMENTO.xs,
+    },
+    imagemFoto: { width: "100%", height: 96, borderRadius: RAIO.sm, marginBottom: ESPACAMENTO.xs },
+    nomeFoto: { fontSize: 11, fontWeight: "600", color: cores.texto },
+    linhaAcoesFoto: { flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
+    acaoAprovar: { fontSize: 10.5, fontWeight: "700", color: cores.sucesso },
+    acaoRemover: { fontSize: 10.5, fontWeight: "700", color: cores.erro },
   });
 }

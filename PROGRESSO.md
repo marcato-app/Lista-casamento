@@ -2,7 +2,7 @@
 
 > Este arquivo é mantido pela Claude. Toda vez que terminarmos uma etapa importante, ele é atualizado. Quando você disser "podemos continuar de onde paramos" numa sessão nova, este arquivo deve ser lido primeiro.
 
-Última atualização: 2026-08-12 (bug de tela em branco corrigido + rodada de polimento: RSVP, fontes, recuperação de senha, cor de marca — falta rodar 2 migrations novas e testar de ponta a ponta)
+Última atualização: 2026-08-12 (2ª rodada de funcionalidades: site do casamento com contagem regressiva, galeria de fotos com moderação, cartão de agradecimento — falta rodar 5 migrations novas ao todo e testar de ponta a ponta)
 
 ## Contexto do produto
 
@@ -82,26 +82,52 @@ antes de adicionar uma.
   libera INSERT/UPDATE em `storage.objects` pro bucket `capas`, só pra usuário autenticado.
 - Build web validado de novo depois de tudo isso (`npx expo export -p web`, sem erros).
 
+## ✅ 2ª rodada de funcionalidades (a pedido do usuário: "adicionar várias funções que tem no mercado")
+
+- **Site do casamento**: novos campos em `casais` (`historia`, `local_cerimonia`,
+  `horario_cerimonia`, `local_festa`, `horario_festa` — migration `0004`), preenchidos
+  no Onboarding. Página pública ganhou: contagem regressiva ("Faltam X dias", calculada
+  a partir de `data_casamento` — `lib/data.js`: `diasParaData`), seção "Nossa história",
+  e cards de Cerimônia/Festa com endereço + horário + link "Ver no mapa" (abre o Google
+  Maps com o endereço, mesmo padrão que o Marcato usa).
+- **Galeria de fotos dos convidados**: migration `0005_galeria.sql` — tabela
+  `fotos_convidados` (nome, foto, `aprovada` boolean, default `false`) + policy de
+  Storage liberando upload **anônimo** no bucket `capas`, mas só dentro da pasta
+  `convidados/` (upload do dono da lista continua exigindo login, isso é só pra
+  convidado sem conta conseguir subir foto). Convidado sobe direto na página pública
+  (`SecaoGaleria` em `PublicListaScreen.js`) — fica pendente até o casal aprovar.
+  `PainelScreen.js` ganhou grade de moderação (Aprovar/Remover por foto).
+- **Cartão de agradecimento**: migration `0006_agradecimento.sql` — coluna
+  `agradecido` em `pagamentos` + policy de update pro dono (não existia nenhuma antes,
+  as escritas normais são só via Edge Function/service role). No Painel, cada
+  presenteador tem um botão "Agradecer"/"Agradecido ✓", e um contador ("N pra
+  agradecer") ao lado do título da lista.
+- Build web validado de novo (`npx expo export -p web`, sem erros) depois de tudo isso.
+
 ## 🚧 Só falta isto — e precisa de computador
 
-1. **Rodar as migrations novas** no SQL Editor do Supabase, na ordem: `0002_rsvp.sql`
-   e `0003_storage_policies.sql` (a `0001` já foi rodada numa sessão anterior).
+1. **Rodar as migrations novas** no SQL Editor do Supabase, **nesta ordem**:
+   `0002_rsvp.sql` → `0003_storage_policies.sql` → `0004_detalhes_casamento.sql` →
+   `0005_galeria.sql` → `0006_agradecimento.sql` (a `0001` já foi rodada numa sessão
+   anterior). A ordem importa pouco entre `0002`-`0006` já que não dependem umas das
+   outras, mas seguir a numeração evita confusão.
 2. **Recriar o `.env` local** (não vai pro git) na raiz do projeto, na máquina onde for rodar:
    ```
    EXPO_PUBLIC_SUPABASE_URL=https://ovtxcfbubbosvjwhgrtn.supabase.co
    EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_w86CLNbyiK9e7Y6R_t09fQ_OMTNfKWK
    ```
 3. **`git pull` + `npm install` + `npx expo start`** (ou `--web`) e testar de ponta a ponta
-   pela primeira vez: cadastro do casal → onboarding (com data, cor, foto) → adicionar
-   presente → abrir o link público `/c/<slug>` → confirmar presença (RSVP) → presentear
-   com um Pix de valor baixo de verdade → confirmar que aparece no Painel → registrar
-   um repasse.
+   pela primeira vez: cadastro do casal → onboarding (com data, cor, foto, história,
+   cerimônia/festa) → adicionar presente → abrir o link público `/c/<slug>` → conferir
+   contagem regressiva → confirmar presença (RSVP) → subir uma foto na galeria → aprovar
+   ela no Painel → presentear com um Pix de valor baixo de verdade → confirmar que
+   aparece no Painel → marcar como agradecido → registrar um repasse.
 4. Ícones/splash ainda são placeholders de cor sólida (`#A33C54`) — trocar por arte de verdade antes de gerar build pra loja.
 5. Decidir domínio/deploy (Netlify, como o Marcato?) — `netlify.toml` já está no repo apontando pra `npx expo export -p web`, mas o site ainda não foi conectado a nada.
 
 ## 📋 Próximos passos sugeridos (ordem)
-1. Rodar as migrations `0002` e `0003` pendentes.
-2. Testar o fluxo ponta a ponta num computador (`npx expo start --web` ou Expo Go), incluindo um Pix de R$ 1 de verdade e o RSVP.
+1. Rodar as migrations `0002` a `0006` pendentes.
+2. Testar o fluxo ponta a ponta num computador (`npx expo start --web` ou Expo Go), incluindo um Pix de R$ 1 de verdade, RSVP e upload de foto.
 3. Deploy do site (Netlify, conectado ao repo `marcato-app/lista-casamento`, igual ao Marcato).
 4. Ajustar a taxa padrão (`casais.taxa_percentual`, hoje 7%) se quiser outro número.
 4. Considerar recuperação de senha do casal (cortado do MVP de propósito).

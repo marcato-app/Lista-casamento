@@ -7,7 +7,7 @@ import { useAuth } from "../theme/AuthContext";
 import { supabase } from "../lib/supabaseClient";
 import { useCores, ESPACAMENTO, RAIO, larguraWeb, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
-import { aplicarMascaraData, dataBrParaIso, dataIsoParaBr } from "../lib/data";
+import { aplicarMascaraData, aplicarMascaraHora, dataBrParaIso, dataIsoParaBr } from "../lib/data";
 
 const CORES_MARCA = [
   "#A33C54", // vinho / rosé (padrão)
@@ -39,6 +39,11 @@ export default function OnboardingScreen() {
   const [mensagem, setMensagem] = useState(casal?.mensagem || "");
   const [fotoCapa, setFotoCapa] = useState(casal?.foto_capa || null);
   const [corPrimaria, setCorPrimaria] = useState(casal?.cor_primaria || CORES_MARCA[0]);
+  const [historia, setHistoria] = useState(casal?.historia || "");
+  const [localCerimonia, setLocalCerimonia] = useState(casal?.local_cerimonia || "");
+  const [horarioCerimonia, setHorarioCerimonia] = useState(casal?.horario_cerimonia || "");
+  const [localFesta, setLocalFesta] = useState(casal?.local_festa || "");
+  const [horarioFesta, setHorarioFesta] = useState(casal?.horario_festa || "");
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const [salvando, setSalvando] = useState(false);
 
@@ -107,6 +112,11 @@ export default function OnboardingScreen() {
         mensagem: mensagem.trim() || null,
         foto_capa: fotoCapa,
         cor_primaria: corPrimaria,
+        historia: historia.trim() || null,
+        local_cerimonia: localCerimonia.trim() || null,
+        horario_cerimonia: horarioCerimonia.trim() || null,
+        local_festa: localFesta.trim() || null,
+        horario_festa: horarioFesta.trim() || null,
       });
     } catch (e) {
       const mensagemErro = String(e.message || e).includes("duplicate")
@@ -200,6 +210,54 @@ export default function OnboardingScreen() {
             onChangeText={setMensagem}
           />
 
+          <Text style={estilos.rotuloSecao}>Sobre o casamento (opcional)</Text>
+
+          <Text style={estilos.rotulo}>Como vocês se conheceram / história do casal</Text>
+          <TextInput
+            style={[estilos.campo, estilos.campoMultilinha]}
+            placeholder="Conte um pouco da história de vocês pros convidados"
+            placeholderTextColor={cores.textoSecundario}
+            multiline
+            value={historia}
+            onChangeText={setHistoria}
+          />
+
+          <Text style={estilos.rotulo}>Cerimônia</Text>
+          <TextInput
+            style={estilos.campo}
+            placeholder="Local (endereço)"
+            placeholderTextColor={cores.textoSecundario}
+            value={localCerimonia}
+            onChangeText={setLocalCerimonia}
+          />
+          <TextInput
+            style={estilos.campo}
+            placeholder="Horário (ex: 16:00)"
+            placeholderTextColor={cores.textoSecundario}
+            keyboardType="number-pad"
+            maxLength={5}
+            value={horarioCerimonia}
+            onChangeText={(t) => setHorarioCerimonia(aplicarMascaraHora(t))}
+          />
+
+          <Text style={estilos.rotulo}>Festa (se for em outro lugar/horário)</Text>
+          <TextInput
+            style={estilos.campo}
+            placeholder="Local (endereço)"
+            placeholderTextColor={cores.textoSecundario}
+            value={localFesta}
+            onChangeText={setLocalFesta}
+          />
+          <TextInput
+            style={estilos.campo}
+            placeholder="Horário (ex: 19:30)"
+            placeholderTextColor={cores.textoSecundario}
+            keyboardType="number-pad"
+            maxLength={5}
+            value={horarioFesta}
+            onChangeText={(t) => setHorarioFesta(aplicarMascaraHora(t))}
+          />
+
           <TouchableOpacity style={estilos.botao} onPress={confirmarSalvar} disabled={salvando}>
             {salvando ? <ActivityIndicator color="#FFF" /> : <Text style={estilos.botaoTexto}>Salvar e continuar</Text>}
           </TouchableOpacity>
@@ -248,6 +306,13 @@ function criarEstilos(cores) {
     foto: { width: "100%", height: "100%" },
     fotoTexto: { color: cores.textoSecundario, fontSize: 13, textAlign: "center", paddingHorizontal: ESPACAMENTO.lg },
     rotulo: { fontSize: 13, fontWeight: "600", color: cores.texto, marginBottom: ESPACAMENTO.xs },
+    rotuloSecao: {
+      fontSize: 15,
+      color: cores.texto,
+      marginTop: ESPACAMENTO.md,
+      marginBottom: ESPACAMENTO.md,
+      fontFamily: FONTE_DISPLAY,
+    },
     campo: {
       borderWidth: 1,
       borderColor: cores.borda,

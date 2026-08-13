@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Image } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, ScrollView, Image, Linking } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
+import * as ImagePicker from "expo-image-picker";
 import { supabase } from "../lib/supabaseClient";
 import { criarPagamentoPix, consultarPagamento } from "../lib/mercadoPago";
 import { useCores, ESPACAMENTO, RAIO, SOMBRA, larguraWeb, clarearCor, FONTES, FONTE_DISPLAY } from "../theme/estilos";
 import { confirmar } from "../lib/confirmar";
-import { dataIsoPorExtenso } from "../lib/data";
+import { dataIsoPorExtenso, diasParaData } from "../lib/data";
+
+function abrirNoMapa(endereco) {
+  const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(endereco)}`;
+  Linking.openURL(url);
+}
 
 function formatarReais(valor) {
   return `R$ ${Number(valor || 0).toFixed(2).replace(".", ",")}`;
@@ -16,6 +22,7 @@ export default function PublicListaScreen({ slug }) {
   const cores = useCores();
   const [casal, setCasal] = useState(null);
   const [presentes, setPresentes] = useState([]);
+  const [fotos, setFotos] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [naoEncontrado, setNaoEncontrado] = useState(false);
   const [presenteEscolhido, setPresenteEscolhido] = useState(null);
@@ -30,13 +37,22 @@ export default function PublicListaScreen({ slug }) {
     }
     setCasal(dadosCasal);
 
-    const { data: dadosPresentes } = await supabase
-      .from("presentes_publico")
-      .select("*")
-      .eq("casal_id", dadosCasal.id)
-      .eq("ativo", true)
-      .order("ordem", { ascending: true });
+    const [{ data: dadosPresentes }, { data: dadosFotos }] = await Promise.all([
+      supabase
+        .from("presentes_publico")
+        .select("*")
+        .eq("casal_id", dadosCasal.id)
+        .eq("ativo", true)
+        .order("ordem", { ascending: true }),
+      supabase
+        .from("fotos_convidados")
+        .select("*")
+        .eq("casal_id", dadosCasal.id)
+        .eq("aprovada", true)
+        .order("criado_em", { ascending: false }),
+    ]);
     setPresentes(dadosPresentes || []);
+    setFotos(dadosFotos || []);
     setCarregando(false);
   }, [slug]);
 
@@ -80,7 +96,52 @@ export default function PublicListaScreen({ slug }) {
           {casal.data_casamento ? (
             <Text style={estilosPagina.data}>{dataIsoPorExtenso(casal.data_casamento)}</Text>
           ) : null}
+          {(() => {
+            const dias = diasParaData(casal.data_casamento);
+            if (dias === null) return null;
+            return (
+              <Text style={estilosPagina.contagem}>
+                {dias === 0 ? "É hoje! 🎉" : `Faltam ${dias} dia${dias === 1 ? "" : "s"}`}
+              </Text>
+            );
+          })()}
           {casal.mensagem ? <Text style={estilosPagina.mensagem}>{casal.mensagem}</Text> : null}
+
+          {casal.historia ? (
+            <View style={estilosPagina.historiaCartao}>
+              <Text style={estilosPagina.rsvpTitulo}>Nossa história</Text>
+              <Text style={estilosPagina.historiaTexto}>{casal.historia}</Text>
+            </View>
+          ) : null}
+
+          {(casal.local_cerimonia || casal.local_festa) && (
+            <View style={estilosPagina.linhaEventos}>
+              {casal.local_cerimonia && (
+                <View style={estilosPagina.cartaoEvento}>
+                  <Text style={estilosPagina.eventoTitulo}>Cerimônia</Text>
+                  {casal.horario_cerimonia ? (
+                    <Text style={estilosPagina.eventoHorario}>{casal.horario_cerimonia}</Text>
+                  ) : null}
+                  <Text style={estilosPagina.eventoEndereco}>{casal.local_cerimonia}</Text>
+                  <TouchableOpacity onPress={() => abrirNoMapa(casal.local_cerimonia)}>
+                    <Text style={estilosPagina.eventoLink}>Ver no mapa</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {casal.local_festa && (
+                <View style={estilosPagina.cartaoEvento}>
+                  <Text style={estilosPagina.eventoTitulo}>Festa</Text>
+                  {casal.horario_festa ? (
+                    <Text style={estilosPagina.eventoHorario}>{casal.horario_festa}</Text>
+                  ) : null}
+                  <Text style={estilosPagina.eventoEndereco}>{casal.local_festa}</Text>
+                  <TouchableOpacity onPress={() => abrirNoMapa(casal.local_festa)}>
+                    <Text style={estilosPagina.eventoLink}>Ver no mapa</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
 
           <SecaoRSVP casalId={casal.id} cores={coresPagina} estilosPagina={estilosPagina} />
 
@@ -114,6 +175,8 @@ export default function PublicListaScreen({ slug }) {
               );
             })
           )}
+
+          <SecaoGaleria casalId={casal.id} fotos={fotos} cores={coresPagina} estilosPagina={estilosPagina} onEnviada={buscar} />
         </View>
       </ScrollView>
 
@@ -228,6 +291,100 @@ function SecaoRSVP({ casalId, cores, estilosPagina }) {
       <TouchableOpacity style={estilosPagina.botaoPresentear} onPress={enviarConfirmacao} disabled={enviando}>
         {enviando ? <ActivityIndicator color="#FFF" /> : <Text style={estilosPagina.botaoPresentearTexto}>Confirmar</Text>}
       </TouchableOpacity>
+    </View>
+  );
+}
+
+function SecaoGaleria({ casalId, fotos, cores, estilosPagina, onEnviada }) {
+  const [nome, setNome] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [mostrarForm, setMostrarForm] = useState(false);
+
+  async function escolherEEnviar() {
+    if (!nome.trim()) {
+      confirmar("Falta seu nome", "Preencha seu nome antes de escolher a foto.");
+      return;
+    }
+
+    const permissao = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissao.granted) {
+      confirmar("Precisamos da permissão", "Autorize o acesso às fotos.");
+      return;
+    }
+    const resultado = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.7,
+    });
+    if (resultado.canceled) return;
+
+    setEnviando(true);
+    try {
+      const arquivo = resultado.assets[0];
+      const resposta = await fetch(arquivo.uri);
+      const bytes = await resposta.arrayBuffer();
+      const caminho = `convidados/${casalId}/${Date.now()}.jpg`;
+
+      const { error: erroUpload } = await supabase.storage
+        .from("capas")
+        .upload(caminho, bytes, { contentType: "image/jpeg" });
+      if (erroUpload) throw erroUpload;
+
+      const { data } = supabase.storage.from("capas").getPublicUrl(caminho);
+
+      const { error: erroInsert } = await supabase.from("fotos_convidados").insert({
+        casal_id: casalId,
+        nome_convidado: nome.trim(),
+        foto_url: data.publicUrl,
+      });
+      if (erroInsert) throw erroInsert;
+
+      confirmar("Foto enviada!", "Ela aparece na galeria assim que o casal aprovar.");
+      setNome("");
+      setMostrarForm(false);
+      onEnviada();
+    } catch (e) {
+      confirmar("Não deu pra enviar", e.message || String(e));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <View style={estilosPagina.galeriaWrap}>
+      <Text style={estilosPagina.subtitulo}>Galeria</Text>
+
+      {fotos.length === 0 ? (
+        <Text style={estilosPagina.vazio}>Nenhuma foto ainda — seja o primeiro a compartilhar!</Text>
+      ) : (
+        <View style={estilosPagina.gradeFotos}>
+          {fotos.map((foto) => (
+            <Image key={foto.id} source={{ uri: foto.foto_url }} style={estilosPagina.fotoGaleria} />
+          ))}
+        </View>
+      )}
+
+      {mostrarForm ? (
+        <View style={estilosPagina.formGaleria}>
+          <TextInput
+            style={estilosPagina.rsvpCampo}
+            placeholder="Seu nome"
+            placeholderTextColor={cores.textoSecundario}
+            value={nome}
+            onChangeText={setNome}
+          />
+          <TouchableOpacity style={estilosPagina.botaoPresentear} onPress={escolherEEnviar} disabled={enviando}>
+            {enviando ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <Text style={estilosPagina.botaoPresentearTexto}>Escolher e enviar foto</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <TouchableOpacity style={estilosPagina.botaoAdicionarFoto} onPress={() => setMostrarForm(true)}>
+          <Text style={estilosPagina.botaoAdicionarFotoTexto}>+ Adicionar uma foto</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -378,6 +535,35 @@ function criarEstilos(cores) {
     capa: { width: "100%", height: 180, borderRadius: RAIO.xl, marginBottom: ESPACAMENTO.lg },
     nomeCasal: { fontSize: 32, color: cores.texto, textAlign: "center", fontFamily: FONTE_DISPLAY },
     data: { fontSize: 14, color: cores.textoSecundario, textAlign: "center", marginTop: ESPACAMENTO.xs, fontFamily: FONTES.medium },
+    contagem: {
+      fontSize: 13,
+      color: cores.primaria,
+      textAlign: "center",
+      marginTop: ESPACAMENTO.xs,
+      fontFamily: FONTES.semiBold,
+    },
+    historiaCartao: {
+      backgroundColor: cores.card,
+      borderRadius: RAIO.lg,
+      borderWidth: 1,
+      borderColor: cores.borda,
+      padding: ESPACAMENTO.lg,
+      marginTop: ESPACAMENTO.xl,
+    },
+    historiaTexto: { fontSize: 14, color: cores.textoSecundario, lineHeight: 21, fontFamily: FONTES.regular },
+    linhaEventos: { flexDirection: "row", gap: ESPACAMENTO.md, marginTop: ESPACAMENTO.xl },
+    cartaoEvento: {
+      flex: 1,
+      backgroundColor: cores.card,
+      borderRadius: RAIO.lg,
+      borderWidth: 1,
+      borderColor: cores.borda,
+      padding: ESPACAMENTO.lg,
+    },
+    eventoTitulo: { fontSize: 15, color: cores.texto, marginBottom: ESPACAMENTO.xs, fontFamily: FONTE_DISPLAY },
+    eventoHorario: { fontSize: 13, color: cores.primaria, fontFamily: FONTES.bold, marginBottom: 4 },
+    eventoEndereco: { fontSize: 12.5, color: cores.textoSecundario, marginBottom: ESPACAMENTO.sm, fontFamily: FONTES.regular },
+    eventoLink: { fontSize: 12, color: cores.primaria, fontFamily: FONTES.semiBold },
     mensagem: {
       fontSize: 14,
       color: cores.textoSecundario,
@@ -447,6 +633,19 @@ function criarEstilos(cores) {
     rsvpBotaoOpcaoAtiva: { backgroundColor: cores.primariaClara, borderColor: cores.primaria },
     rsvpBotaoOpcaoTexto: { color: cores.textoSecundario, fontSize: 12.5, fontFamily: FONTES.semiBold },
     rsvpBotaoOpcaoTextoAtivo: { color: cores.primaria, fontSize: 12.5, fontFamily: FONTES.semiBold },
+    galeriaWrap: { marginTop: ESPACAMENTO.xxl },
+    gradeFotos: { flexDirection: "row", flexWrap: "wrap", gap: ESPACAMENTO.sm, marginBottom: ESPACAMENTO.lg },
+    fotoGaleria: { width: 104, height: 104, borderRadius: RAIO.md },
+    formGaleria: { backgroundColor: cores.card, borderRadius: RAIO.lg, borderWidth: 1, borderColor: cores.borda, padding: ESPACAMENTO.lg },
+    botaoAdicionarFoto: {
+      borderWidth: 1,
+      borderStyle: "dashed",
+      borderColor: cores.primaria,
+      borderRadius: RAIO.md,
+      alignItems: "center",
+      paddingVertical: ESPACAMENTO.md,
+    },
+    botaoAdicionarFotoTexto: { color: cores.primaria, fontSize: 13, fontFamily: FONTES.semiBold },
   });
 }
 
